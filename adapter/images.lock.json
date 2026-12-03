@@ -1,0 +1,4 @@
+{
+  "base": "crm-agent-bench-base:local",
+  "agent": "crm-agent-bench-agent:local"
+}

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""crm: talk to the customer and operate the CRM system.
+
+  crm start                     Hear the customer's first message.
+  crm tools [--names]           List the CRM tools and their parameters.
+  crm call TOOL ['{"k": "v"}']  Run one CRM tool with JSON arguments.
+  crm say 'your reply'          Send one reply; prints the customer's answer.
+  crm status                    Show the conversation's state and the
+                                customer's latest message.
+
+`crm call` and `crm say` read from standard input when the argument is `-`,
+and from a file with --args-file / --file, which avoids shell quoting issues.
+"""
+
+import argparse
+import json
+import os
+import socket
+import sys
+from typing import Any
+
+_SOCKET = os.environ.get("CRM_SOCKET", "/crm/ipc/crm.sock")
+# A reply can take a while: the customer thinks before answering.
+_TIMEOUT_SEC = 180.0
+
+
+def _request(payload: dict[str, Any]) -> dict[str, Any]:
+  with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+    client.settimeout(_TIMEOUT_SEC)
+    client.connect(_SOCKET)
+    client.sendall(json.dumps(payload).encode() + b"\n")
+    chunks = []
+    while chunk := client.recv(65536):
+      chunks.append(chunk)
+  return json.loads(b"".join(chunks))
+
+
+def _read(value: str | None, path: str | None, what: str) -> str:
+  if path:
+    with open(path, encoding="utf-8") as f:
+      return f.read()
+  if value == "-":
+    return sys.stdin.read()
+  if value is None:
+    raise SystemExit(f"crm: {what} is required (argument, '-', or a file)")
+  return value
+
+
+def _print_json(value: Any) -> None:
+  print(json.dumps(value, indent=2, ensure_ascii=False))
+
+
+def main() -> int:
+  parser = argparse.ArgumentParser(
+      prog="crm",
+      description=__doc__,
+      formatter_class=argparse.RawDescriptionHelpFormatter,
+  )
+  commands = parser.add_subparsers(dest="command", required=True)
+  commands.add_parser("start")
+  commands.add_parser("status")
+  tools = commands.add_parser("tools")
+  tools.add_argument("--names", action="store_true")
+  call = commands.add_parser("call")
+  call.add_argument("tool")
+  call.add_argument("arguments", nargs="?", default="{}")
+  call.add_argument("--args-file")
+  say = commands.add_parser("say")
+  say.add_argument("text", nargs="?")
+  say.add_argument("--file")
+  args = parser.parse_args()
+
+  if args.command == "call":
+    raw = _read(args.arguments, args.args_file, "tool arguments")
+    try:
+      arguments = json.loads(raw) if raw.strip() else {}
+    except ValueError as e:
+      print(f"crm: tool arguments are not valid JSON: {e}", file=sys.stderr)
+      return 2
+    if not isinstance(arguments, dict):
+      print("crm: tool arguments must be a JSON object", file=sys.stderr)
+      return 2
+    payload = {"op": "call", "name": args.tool, "arguments": arguments}
+  elif args.command == "say":
+    payload = {"op": "say", "text": _read(args.text, args.file, "a reply")}
+  else:
+    payload = {"op": args.command}
+
+  try:
+    response = _request(payload)
+  except (OSError, ValueError) as e:
+    print(f"crm: cannot reach the CRM system: {e}", file=sys.stderr)
+    return 3
+  if not response.pop("ok", False):
+    print(f"crm: {response.get('error', 'request failed')}", file=sys.stderr)
+    return 1
+  if args.command == "call":
+    print(response["result"])
+  elif args.command == "tools" and args.names:
+    print("\n".join(tool["name"] for tool in response["tools"]))
+  elif args.command == "tools":
+    _print_json(response["tools"])
+  else:
+    _print_json(response)
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())
