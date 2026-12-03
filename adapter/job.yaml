@@ -1,0 +1,24 @@
+# Full 555-task evaluation job.
+#
+# Usage:
+#   export OPENAI_API_KEY=...   # (or GEMINI_API_KEY if generated with Gemini)
+#   harbor run --config job.yaml
+#
+# Uses `terminus-2` (a host-side Harbor agent). If using a container-side agent
+# (e.g. claude-code, codex, gemini-cli) that calls a different API host than
+# the user simulator, add `--agent-allowed-host <host>` or
+# `--agent-network-mode public` when running adapter.py.
+datasets:
+  - path: ./datasets/crm-agent-bench
+agents:
+  - name: terminus-2
+    model_name: openai/gpt-5-mini
+environment:
+  type: docker
+  delete: true
+  force_build: false
+n_attempts: 1
+n_concurrent_trials: 8
+timeout_multiplier: 1.5
+retry:
+  max_retries: 2

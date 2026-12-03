@@ -1,0 +1,14 @@
+# The agent's container: a shell with the `crm` client (plus `tmux`, required
+# by host-side Harbor agents like `terminus-2` when running with no network)
+# and nothing from the benchmark. The tool world, simulated customer, and task
+# contracts live in the runtime sidecar and the verifier.
+FROM --platform=linux/amd64 docker.io/library/python:3.12-slim-bookworm@sha256:0f086103b026048cc50cb5da25ec435c023c5241a83fc44daea593377abc61c4
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tmux \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY crm /usr/local/bin/crm
+RUN chmod 0755 /usr/local/bin/crm && mkdir -p /workspace /crm/ipc
+
+WORKDIR /workspace
