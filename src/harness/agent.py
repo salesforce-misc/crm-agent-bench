@@ -59,6 +59,7 @@ class AgentLoop:
             AgentResponse with final content and tool call log.
         """
         messages = self._build_initial_messages(user_message, history)
+        turn_start = len(messages)
         tool_defs = self.tools.get_definitions() if len(self.tools) > 0 else None
         tool_calls_made: list[dict[str, Any]] = []
 
@@ -71,10 +72,15 @@ class AgentLoop:
             )
 
             if not response.tool_calls:
+                final_content = response.content or ""
+                turn_messages = messages[turn_start:] + [
+                    ChatMessage(role=Role.ASSISTANT, content=final_content)
+                ]
                 return AgentResponse(
-                    content=response.content or "",
+                    content=final_content,
                     tool_calls_made=tool_calls_made,
                     iterations=iteration + 1,
+                    turn_messages=turn_messages,
                 )
 
             # Append assistant message with tool calls
@@ -116,11 +122,17 @@ class AgentLoop:
 
         # Max iterations reached — return last content
         logger.warning("Max iterations (%d) reached", self.max_iterations)
+        final_content = (
+            response.content or "I've reached the maximum number of reasoning steps."
+        )
+        turn_messages = messages[turn_start:] + [
+            ChatMessage(role=Role.ASSISTANT, content=final_content)
+        ]
         return AgentResponse(
-            content=response.content
-            or "I've reached the maximum number of reasoning steps.",
+            content=final_content,
             tool_calls_made=tool_calls_made,
             iterations=self.max_iterations,
+            turn_messages=turn_messages,
         )
 
     async def stream(

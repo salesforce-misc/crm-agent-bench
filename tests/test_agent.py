@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from harness.agent import AgentLoop
-from harness.models import ChatResponse, ToolCall
+from harness.models import ChatResponse, Role, ToolCall
 from harness.tools.registry import ToolRegistry
 
 
@@ -67,6 +67,57 @@ class TestAgentLoop:
         assert len(response.tool_calls_made) == 1
         assert response.tool_calls_made[0]["name"] == "get_weather"
         assert response.tool_calls_made[0]["ok"] is True
+
+    def test_turn_messages_is_a_real_tool_call_sequence(self):
+        """turn_messages carries the actual assistant.tool_calls/tool pair,
+        not a flattened summary — this is what callers should persist into
+        cross-turn history instead of final-text-only."""
+        llm = _make_llm_mock(
+            [
+                ChatResponse(
+                    tool_calls=[
+                        ToolCall(
+                            id="tc_1", name="get_weather", arguments={"city": "Paris"}
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                ),
+                ChatResponse(content="It's sunny in Paris, 22C!", finish_reason="stop"),
+            ]
+        )
+        agent = AgentLoop(llm=llm, tools=self.tools, system_prompt="You are helpful.")
+
+        import asyncio
+
+        response = asyncio.run(agent.run("What's the weather in Paris?"))
+
+        assert [m.role for m in response.turn_messages] == [
+            Role.ASSISTANT,
+            Role.TOOL,
+            Role.ASSISTANT,
+        ]
+        assistant_call, tool_result, final_text = response.turn_messages
+        assert assistant_call.tool_calls[0].name == "get_weather"
+        assert tool_result.tool_call_id == assistant_call.tool_calls[0].id
+        assert tool_result.content == "Sunny in Paris, 22C"
+        assert final_text.content == response.content
+        assert final_text.tool_calls is None
+
+    def test_turn_messages_no_tool_calls_is_just_final_text(self):
+        """When the model answers directly, turn_messages is a single
+        assistant message — no fabricated tool structure."""
+        llm = _make_llm_mock(
+            [ChatResponse(content="Hello! How can I help?", finish_reason="stop")]
+        )
+        agent = AgentLoop(llm=llm, tools=self.tools, system_prompt="You are helpful.")
+
+        import asyncio
+
+        response = asyncio.run(agent.run("Hi"))
+
+        assert len(response.turn_messages) == 1
+        assert response.turn_messages[0].role == Role.ASSISTANT
+        assert response.turn_messages[0].content == "Hello! How can I help?"
 
     def test_max_iterations_respected(self):
         """Agent stops after max_iterations even if LLM keeps calling tools."""

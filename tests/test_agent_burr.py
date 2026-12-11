@@ -8,7 +8,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 from harness.agent_burr import AgentLoopBurr
-from harness.models import ChatResponse, ToolCall
+from harness.models import ChatResponse, Role, ToolCall
 from harness.tools.registry import ToolRegistry
 
 
@@ -64,6 +64,39 @@ class TestAgentLoopBurr:
         assert response.tool_calls_made[0]["name"] == "get_weather"
         assert response.tool_calls_made[0]["ok"] is True
         assert response.content == "It's sunny in Paris."
+
+    def test_turn_messages_is_a_real_tool_call_sequence(self):
+        """Parity with AgentLoop: turn_messages is the real assistant.tool_calls
+        / tool pair, not a flattened summary."""
+        llm = _make_llm_mock(
+            [
+                ChatResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCall(
+                            id="tc_1", name="get_weather", arguments={"city": "Paris"}
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                ),
+                ChatResponse(content="It's sunny in Paris.", finish_reason="stop"),
+            ]
+        )
+        agent = AgentLoopBurr(
+            llm=llm, tools=self.tools, system_prompt="You are helpful."
+        )
+        response = asyncio.run(agent.run("Weather in Paris?"))
+
+        assert [m.role for m in response.turn_messages] == [
+            Role.ASSISTANT,
+            Role.TOOL,
+            Role.ASSISTANT,
+        ]
+        assistant_call, tool_result, final_text = response.turn_messages
+        assert assistant_call.tool_calls[0].name == "get_weather"
+        assert tool_result.tool_call_id == assistant_call.tool_calls[0].id
+        assert tool_result.content == "Sunny in Paris, 22C"
+        assert final_text.content == response.content
 
     def test_max_iterations_respected(self):
         """Agent stops after max_iterations even if the LLM keeps calling tools."""

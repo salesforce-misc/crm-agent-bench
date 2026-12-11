@@ -549,9 +549,26 @@ async def run_task(
                 "Task %s turn %d: agent returned empty content", task.id, _turn + 1
             )
 
-        # Update history
+        # Update history. Prefer the engine's real per-turn messages (the
+        # actual assistant.tool_calls / tool-result sequence, matching how a
+        # standard single-session ReAct loop keeps tool history) over a
+        # flattened final-text-only message, so the next turn's classifier
+        # and node both see what was really called and returned — not a
+        # paraphrase reconstructed from prose. Falls back to the old
+        # text-only shape for any AgentEngine that doesn't populate it.
+        turn_messages = list(getattr(response, "turn_messages", None) or [])
+        if turn_messages:
+            last = turn_messages[-1]
+            if last.role == Role.ASSISTANT and not last.tool_calls:
+                # Keep the persisted text consistent with what's logged/traced
+                # (e.g. the "[EMPTY_RESPONSE]" placeholder), not the engine's
+                # raw possibly-empty content.
+                turn_messages[-1] = ChatMessage(role=Role.ASSISTANT, content=agent_content)
+        else:
+            turn_messages = [ChatMessage(role=Role.ASSISTANT, content=agent_content)]
+
         history.append(ChatMessage(role=Role.USER, content=user_message))
-        history.append(ChatMessage(role=Role.ASSISTANT, content=agent_content))
+        history.extend(turn_messages)
 
         # Track topics and handoffs
         topic = getattr(response, "topic", None)

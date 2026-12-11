@@ -1,5 +1,18 @@
 # Changelog
 
+## Benchmark 2.7.0 / Dataset 1.5.0
+
+- Carry real tool history across user turns. The runner previously reduced
+  each completed turn to the user text plus the agent's final text, so the
+  next turn's topic classifier and node never saw earlier tool calls or tool
+  results, only whatever the agent restated in prose. Each turn now persists
+  the messages the ReAct loop actually produced: assistant messages with
+  `tool_calls`, the paired `tool` results, and the final assistant text.
+  Applies to both engines (`AgentLoop`, `AgentLoopBurr`) and every domain.
+  Interactive `stream()` sessions are unchanged. Hidden reasoning is still not
+  carried across turns (`ChatMessage` has no reasoning field). Scores are not
+  comparable with 2.6.0 runs.
+
 ## Benchmark 2.5.0 / Dataset 1.4.0
 
 - Raise the global per-task wall-clock budget from 600 to 1,200 seconds so
