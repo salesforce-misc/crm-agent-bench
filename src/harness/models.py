@@ -100,3 +100,11 @@ class AgentResponse(BaseModel):
     iterations: int = 0
     topic: str | None = None
     handoffs: list[str] = Field(default_factory=list)
+    # The real assistant/tool messages produced this turn (assistant messages
+    # carrying tool_calls, the tool-result messages that answered them, and a
+    # final assistant message carrying the text reply) — everything after the
+    # system+history+user messages the turn started from. Callers that persist
+    # cross-turn history should extend it with these, not just the final text,
+    # so the next turn sees the same real tool_calls/tool structure a
+    # single-session ReAct loop would already have.
+    turn_messages: list[ChatMessage] = Field(default_factory=list)

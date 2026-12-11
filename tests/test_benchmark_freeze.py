@@ -68,7 +68,7 @@ def test_frozen_metadata_is_attached_to_loaded_tasks():
     tasks = load_tasks("src/tasks/retail.yaml")
     assert tasks
     assert {task.domain for task in tasks} == {"retail"}
-    assert {task.benchmark_version for task in tasks} == {"2.6.0"}
+    assert {task.benchmark_version for task in tasks} == {"2.7.0"}
     assert {task.dataset_version for task in tasks} == {"1.5.0"}
     assert {capability for task in tasks for capability in task.capabilities} == {
         "cart",

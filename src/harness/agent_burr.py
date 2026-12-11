@@ -218,11 +218,20 @@ class AgentLoopBurr:
     ) -> AgentResponse:
         """Run the Burr ReAct loop to completion and return the final response."""
         app = self._build_app(user_message, history)
+        # _build_app seeds state["messages"] with exactly [system] + history +
+        # [user] before the graph starts, so this is where this turn's own
+        # assistant/tool messages begin.
+        turn_start = 2 + len(history or [])
         _, _, state = await app.arun(halt_after=["finish"])
+        final_content = state["final_content"] or ""
+        turn_messages = list(state["messages"][turn_start:]) + [
+            ChatMessage(role=Role.ASSISTANT, content=final_content)
+        ]
         return AgentResponse(
-            content=state["final_content"] or "",
+            content=final_content,
             tool_calls_made=list(state["tool_calls_made"]),
             iterations=state["iterations"],
+            turn_messages=turn_messages,
         )
 
     async def stream(

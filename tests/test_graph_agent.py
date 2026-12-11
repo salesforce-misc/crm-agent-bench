@@ -478,3 +478,112 @@ class TestClassifierFallbackRefusal:
         agent = GraphAgent(llm=llm, system_prompt="test", nodes=nodes)
         response = await agent.run("What year was Napoleon born?")
         assert "outside the topics" in response.content
+
+
+class TestGraphAgentTurnMessages:
+    """turn_messages should carry the real assistant.tool_calls/tool pair up
+    through GraphAgent, so a caller building cross-turn history (as
+    bench_runner.py does) can persist the actual ReAct trace instead of a
+    flattened final-text-only message."""
+
+    @pytest.mark.asyncio
+    async def test_turn_messages_propagated_from_node(self):
+        llm = _make_llm_mock(
+            [
+                ChatResponse(content='{"topic": "billing"}', finish_reason="stop"),
+                ChatResponse(
+                    tool_calls=[
+                        ToolCall(
+                            id="tc_1",
+                            name="get_invoice",
+                            arguments={"invoice_id": "INV-42"},
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                ),
+                ChatResponse(
+                    content="Invoice INV-42 is $100, paid.", finish_reason="stop"
+                ),
+            ]
+        )
+        nodes = {
+            "billing": NodeConfig(tools=_make_billing_tools(), description="Billing"),
+            "support": NodeConfig(tools=_make_support_tools(), description="Support"),
+        }
+        agent = GraphAgent(llm=llm, system_prompt="test", nodes=nodes)
+        response = await agent.run("Look up INV-42")
+
+        from harness.models import Role
+
+        assert [m.role for m in response.turn_messages] == [
+            Role.ASSISTANT,
+            Role.TOOL,
+            Role.ASSISTANT,
+        ]
+        assert response.turn_messages[0].tool_calls[0].name == "get_invoice"
+
+    @pytest.mark.asyncio
+    async def test_next_turn_sees_the_real_tool_call_not_a_summary(self):
+        """End-to-end: build history the way bench_runner.py does (user +
+        turn_messages) and confirm the *next* turn's node call receives the real
+        assistant.tool_calls/tool pair while the classifier stays text-only."""
+        llm = _make_llm_mock(
+            [
+                # Turn 1: billing node calls get_invoice.
+                ChatResponse(content='{"topic": "billing"}', finish_reason="stop"),
+                ChatResponse(
+                    tool_calls=[
+                        ToolCall(
+                            id="tc_1",
+                            name="get_invoice",
+                            arguments={"invoice_id": "INV-42"},
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                ),
+                ChatResponse(
+                    content="Invoice INV-42 is $100, paid.", finish_reason="stop"
+                ),
+                # Turn 2: classifier call, then support node.
+                ChatResponse(content='{"topic": "support"}', finish_reason="stop"),
+                ChatResponse(content="Ticket opened.", finish_reason="stop"),
+            ]
+        )
+        nodes = {
+            "billing": NodeConfig(tools=_make_billing_tools(), description="Billing"),
+            "support": NodeConfig(tools=_make_support_tools(), description="Support"),
+        }
+        agent = GraphAgent(llm=llm, system_prompt="test", nodes=nodes)
+
+        first_message = "Look up INV-42"
+        response1 = await agent.run(first_message)
+
+        from harness.models import ChatMessage, Role
+
+        # Mirrors bench_runner.py's history update.
+        history = [ChatMessage(role=Role.USER, content=first_message)]
+        history.extend(response1.turn_messages)
+
+        await agent.run("Actually, open a ticket instead", history=history)
+
+        # Call index 3 is turn 2's classifier call (0=classifier,1=tool-plan,
+        # 2=final-text for turn 1; 3=classifier for turn 2); 4 is the node.
+        classifier_messages = llm.chat.call_args_list[3].kwargs["messages"]
+        # Classifier input is unchanged from pre-2.7.0: text-only history.
+        assert [m.role for m in classifier_messages] == [
+            Role.SYSTEM,
+            Role.USER,
+            Role.ASSISTANT,
+            Role.USER,
+        ]
+        assert not any(m.tool_calls for m in classifier_messages)
+        assert classifier_messages[2].content == "Invoice INV-42 is $100, paid."
+
+        # The node's ReAct loop sees the real tool call and result.
+        node_messages = llm.chat.call_args_list[4].kwargs["messages"]
+        tool_msg = next(m for m in node_messages if m.role == Role.TOOL)
+        assert tool_msg.content == "Invoice INV-42: $100.00, paid"
+        assistant_with_call = next(
+            m for m in node_messages if m.role == Role.ASSISTANT and m.tool_calls
+        )
+        assert assistant_with_call.tool_calls[0].name == "get_invoice"

@@ -69,6 +69,22 @@ def _get_classifier_prompt(agent_description: str = "") -> str:
     return _CLASSIFIER_PROMPT_TEMPLATE.replace("{agent_description}", agent_description)
 
 
+def _text_only_history(history: list[ChatMessage]) -> list[ChatMessage]:
+    """Reduce cross-turn history to user text + final assistant text.
+
+    The runner persists each turn's full ReAct sequence (assistant
+    ``tool_calls`` + ``tool`` results) for the node loop, but the topic
+    classifier keeps its pre-2.7.0 input: only user messages and plain
+    assistant replies. Dropping assistant messages that carry ``tool_calls``
+    and all ``tool`` messages yields exactly that shape.
+    """
+    return [
+        m
+        for m in history
+        if m.role == Role.USER or (m.role == Role.ASSISTANT and not m.tool_calls)
+    ]
+
+
 @dataclass
 class ClassifierResult:
     """Result of topic classification."""
@@ -250,7 +266,7 @@ class GraphAgent:
             )
         ]
         if history:
-            messages.extend(history)
+            messages.extend(_text_only_history(history))
         messages.append(ChatMessage(role=Role.USER, content=user_message))
 
         response = await self.llm.chat(
@@ -382,12 +398,16 @@ class GraphAgent:
             current_node = result.node_name
             logger.info("Classified to node: %s", current_node)
             if result.is_refusal:
+                refusal_content = self._refusal_response(result)
                 return AgentResponse(
-                    content=self._refusal_response(result),
+                    content=refusal_content,
                     tool_calls_made=[],
                     iterations=0,
                     topic=current_node,
                     handoffs=[],
+                    turn_messages=[
+                        ChatMessage(role=Role.ASSISTANT, content=refusal_content)
+                    ],
                 )
         else:
             current_node = self.entry_node
@@ -405,6 +425,7 @@ class GraphAgent:
             iterations=response.iterations,
             topic=current_node,
             handoffs=[],
+            turn_messages=response.turn_messages,
         )
 
     async def stream(
@@ -428,5 +449,10 @@ class GraphAgent:
 
         agent = self._make_agent(node_cfg, node_prompt)
 
+        # stream() yields events, not an AgentResponse, so it has nowhere to
+        # attach turn_messages — its callers (interactive CLI sessions in
+        # cli.py/graph_cli.py) still accumulate plain-text history. The
+        # benchmark path (bench_runner.py) always uses run(), which now
+        # returns real turn_messages; that's the path this fix targets.
         async for event in agent.stream(user_message, history=history):
             yield event
