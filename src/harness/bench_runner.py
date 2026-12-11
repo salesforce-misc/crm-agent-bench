@@ -563,7 +563,9 @@ async def run_task(
                 # Keep the persisted text consistent with what's logged/traced
                 # (e.g. the "[EMPTY_RESPONSE]" placeholder), not the engine's
                 # raw possibly-empty content.
-                turn_messages[-1] = ChatMessage(role=Role.ASSISTANT, content=agent_content)
+                turn_messages[-1] = ChatMessage(
+                    role=Role.ASSISTANT, content=agent_content
+                )
         else:
             turn_messages = [ChatMessage(role=Role.ASSISTANT, content=agent_content)]
 

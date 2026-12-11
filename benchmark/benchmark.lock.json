@@ -19,7 +19,7 @@
     "src/harness/__main__.py": "32eaf86260b1a77651e94033add83856d9312efc5ddd84249df6e7cf3510b03d",
     "src/harness/agent.py": "201b92babf0543ad2b9635ed604fc2ee1a909ffc3cbe3b4b41f6d0415616e023",
     "src/harness/agent_burr.py": "903c6ab5141d90702cf2cc4a8affbd3547455aec9759d4833e590d5deb0dc461",
-    "src/harness/bench_runner.py": "b69772f4e6a67b660e0b2b106b14848b5bf00e9a8d5ae761db06c389c84d157d",
+    "src/harness/bench_runner.py": "bfcb7f7068cdb8c0b02920975a4a6c14cfd0eb518dfc79e2e86ef2d904a20e98",
     "src/harness/benchmark_spec.py": "1c86091c93d39903272f761b7ae4c18c5029df6faa0323435356f8e0532fbfc2",
     "src/harness/cli.py": "66669fd5ddf138a7edc2f1aee811eabcf80fb612c6cc3b3ccb9d268f03ec47da",
     "src/harness/convert_afscript.py": "1efa6906a65a53d790cbf77b5c291bcdce01fc346d7dfef2a63af42acc32dd10",
