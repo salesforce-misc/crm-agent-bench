@@ -1,0 +1,19 @@
+# Nop floor check: the `nop` agent does nothing, so every task must score 0.
+# Because the conversation is never opened, neither the simulated customer nor
+# the semantic judge is called.
+#
+# Usage:
+#   harbor run --config nop_job.yaml
+datasets:
+  - path: ./datasets/crm-agent-bench
+agents:
+  - name: nop
+environment:
+  type: docker
+  delete: true
+  force_build: false
+n_attempts: 1
+n_concurrent_trials: 4
+timeout_multiplier: 1.0
+retry:
+  max_retries: 2

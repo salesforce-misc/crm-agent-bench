@@ -1,0 +1,35 @@
+# Harbor configures the `main` service (image, command, logs, limits, and
+# network policy). This file adds the runtime sidecar and the volume that
+# carries its unix socket into `main`.
+services:
+  main:
+    depends_on:
+      crm-runtime:
+        condition: service_healthy
+    volumes:
+      - crm-ipc:/crm/ipc
+
+  # The upstream tool world and simulated customer for this task. It holds the
+  # customer's hidden goal, the backend state, and the trace that is graded.
+  crm-runtime:
+    image: {{base_image}}
+    command: ["python3", "-m", "crm_runtime.server"]
+    environment:
+      CRM_TASK_ID: "{{task_id}}"
+      USER_LLM_MODEL: "{{user_model}}"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      USER_LLM_API_KEY: ${USER_LLM_API_KEY:-}
+      USER_LLM_BASE_URL: ${USER_LLM_BASE_URL:-}
+    volumes:
+      - crm-ipc:/crm/ipc
+    healthcheck:
+      test: ["CMD", "python3", "-m", "crm_runtime.snapshot", "--ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+      start_period: 5s
+
+volumes:
+  crm-ipc:

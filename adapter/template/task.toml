@@ -1,0 +1,77 @@
+schema_version = "1.4"
+# Grading reads only the trace recorded by the runtime sidecar, which the agent
+# cannot write to. Harbor collects it after the agent's container has stopped
+# and hands it to a fresh verifier container.
+artifacts = [{ source = "/crm/out/trace.json", service = "crm-runtime" }]
+
+[task]
+name = "salesforce/crm-agent-bench__{{task_id}}"
+description = "CRM-Agent-Bench {{domain}} task: resolve a simulated customer's request with the domain's CRM tools."
+keywords = ["crm-agent-bench", "{{domain}}", "tool-use", "simulated-user", "docker-compose"]
+
+[metadata]
+benchmark = "crm-agent-bench"
+upstream = "{{upstream}}"
+upstream_commit = "{{upstream_commit}}"
+benchmark_version = "{{benchmark_version}}"
+dataset_version = "{{dataset_version}}"
+upstream_task_id = "{{task_id}}"
+domain = "{{domain}}"
+difficulty = "{{difficulty}}"
+capabilities = {{capabilities_toml}}
+semantic_judge = {{semantic_judge_toml}}
+user_sim_model = "{{user_model}}"
+judge_model = "{{judge_model}}"
+
+# Upstream allows 1200 s per task for its function-calling scaffold. Agents
+# here drive the conversation through a shell, which takes more steps per turn.
+[agent]
+timeout_sec = 1800.0
+
+# The verifier image is built from tests/ on top of the base image (see
+# tests/Dockerfile). Only the semantic judge makes outbound LLM calls.
+[verifier]
+environment_mode = "separate"
+timeout_sec = 900.0
+{{verifier_network_toml}}
+
+[verifier.env]
+JUDGE_MODEL = "{{judge_model}}"
+OPENAI_API_KEY = "${OPENAI_API_KEY:-}"
+GEMINI_API_KEY = "${GEMINI_API_KEY:-}"
+ANTHROPIC_API_KEY = "${ANTHROPIC_API_KEY:-}"
+JUDGE_LLM_API_KEY = "${JUDGE_LLM_API_KEY:-}"
+JUDGE_LLM_BASE_URL = "${JUDGE_LLM_BASE_URL:-}"
+
+[verifier.environment]
+build_timeout_sec = 900.0
+cpus = 1
+memory_mb = 2048
+storage_mb = 4096
+
+# Stamps the trace as finalized inside the sidecar before it is collected.
+[[verifier.collect]]
+service = "crm-runtime"
+command = "python3 -m crm_runtime.snapshot --out /crm/out/trace.json"
+timeout_sec = 60.0
+
+# The simulated customer runs in the crm-runtime sidecar
+# (environment/docker-compose.yaml) and must reach its LLM API host.
+# By default Harbor restricts outbound network traffic to an allowlist of the
+# user-simulator model's API host; override with --agent-network-mode if needed.
+[environment]
+docker_image = "{{agent_image}}"
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 4096
+{{environment_network_toml}}
+
+# Provider credentials forwarded into the docker-compose interpolation context
+# so the crm-runtime sidecar can call the user-simulator model.
+[environment.env]
+OPENAI_API_KEY = "${OPENAI_API_KEY:-}"
+GEMINI_API_KEY = "${GEMINI_API_KEY:-}"
+ANTHROPIC_API_KEY = "${ANTHROPIC_API_KEY:-}"
+USER_LLM_API_KEY = "${USER_LLM_API_KEY:-}"
+USER_LLM_BASE_URL = "${USER_LLM_BASE_URL:-}"
