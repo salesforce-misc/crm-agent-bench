@@ -127,7 +127,16 @@ can still be a PASS if its checks already passed. Reconcile:
 `PASS_total = PASS-status tasks + max-turns tasks that still passed`.
 
 ## pass^k
-Solved within k attempts. Only applies when a run uses more than 1 trial per task.
+```
+pass^k = mean over tasks of ( C(c, k) / C(n, k) )
+```
+The chance that the agent solves a task on **all k** of k attempts, not on at least
+one of them. For each task, `n` is its scored trials and `c` the trials that passed.
+Infra-errored trials are dropped, and so are tasks with fewer than k scored trials.
+
+A task solved in 2 of 3 trials gives pass^1 = 67%, pass^2 = 33% and pass^3 = 0%.
+For the same tasks, pass^k can only stay level or fall as k grows, and a steep fall
+means the agent is inconsistent. Only applies when a run uses more than 1 trial per task.
 When trials > 1, report pass^k separately — do not conflate it with single-trial
 pass^1.
 
